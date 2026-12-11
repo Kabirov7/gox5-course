@@ -25,7 +25,7 @@ func requestID(logger *slog.Logger, next http.Handler) http.Handler {
 		id, err := uuidv7.New()
 		if err != nil {
 			logger.ErrorContext(r.Context(), "generate request ID", "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			writeError(w, http.StatusInternalServerError, "internal server error", codeInternal)
 			return
 		}
 		w.Header().Set("X-Request-ID", id)
@@ -68,13 +68,15 @@ func logRequest(next http.Handler) http.Handler {
 		start := time.Now()
 		recorder := &responseWriter{ResponseWriter: w}
 		defer func() {
+			duration := time.Since(start)
 			status := recorder.status
 			if status == 0 {
 				status = http.StatusOK
 			}
 			Logger(r.Context()).InfoContext(r.Context(), "http request",
 				"method", r.Method, "path", r.URL.Path, "status", status,
-				"duration_ms", float64(time.Since(start))/float64(time.Millisecond))
+				"duration", duration.String(),
+				"duration_ms", float64(duration)/float64(time.Millisecond))
 		}()
 		next.ServeHTTP(recorder, r)
 	})
@@ -84,11 +86,18 @@ func recoverPanic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if value := recover(); value != nil {
+				if value == http.ErrAbortHandler {
+					panic(value)
+				}
 				Logger(r.Context()).ErrorContext(r.Context(), "panic recovered",
 					"panic", value, "stack", string(debug.Stack()))
 				if recorder, ok := w.(*responseWriter); !ok || recorder.status == 0 {
-					writeError(w, http.StatusInternalServerError, "internal server error")
+					writeError(w, http.StatusInternalServerError, "internal server error", codeInternal)
+					return
 				}
+				// A committed response cannot become a 500. Let net/http close
+				// the connection instead of presenting a truncated success body.
+				panic(http.ErrAbortHandler)
 			}
 		}()
 		next.ServeHTTP(w, r)

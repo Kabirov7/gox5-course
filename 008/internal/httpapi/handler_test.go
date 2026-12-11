@@ -21,7 +21,7 @@ import (
 var uuidV7Pattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func testHandler() http.Handler {
-	return NewHandler(users.NewService(), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	return NewHandler(users.NewService(), nil, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 }
 
 func request(t *testing.T, h http.Handler, method, path, body string, status int) *httptest.ResponseRecorder {
@@ -183,7 +183,7 @@ func TestServiceFailureAndPanic(t *testing.T) {
 				}
 				return nil, errors.New("private service details")
 			}}
-			h := NewHandler(service, logger)
+			h := NewHandler(service, nil, logger)
 			response := request(t, h, http.MethodGet, "/users", "", http.StatusInternalServerError)
 			if got := decodeResponse[map[string]string](t, response)["error"]; got != "internal server error" {
 				t.Fatalf("internal error exposed: %q", got)
@@ -224,7 +224,7 @@ func TestServiceFailureAndPanic(t *testing.T) {
 
 func TestRequestLogging(t *testing.T) {
 	var logs bytes.Buffer
-	h := NewHandler(users.NewService(), slog.New(slog.NewJSONHandler(&logs, nil)))
+	h := NewHandler(users.NewService(), nil, slog.New(slog.NewJSONHandler(&logs, nil)))
 	cases := []struct {
 		method string
 		path   string

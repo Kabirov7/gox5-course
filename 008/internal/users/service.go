@@ -33,7 +33,7 @@ func (s *Service) Get(ctx context.Context) ([]domain.User, error) {
 	return users, nil
 }
 
-func (s *Service) GetById(ctx context.Context, id string) (domain.User, error) {
+func (s *Service) GetByID(ctx context.Context, id string) (domain.User, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.User{}, err
 	}

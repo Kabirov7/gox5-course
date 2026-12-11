@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"lesson8/httpserver/internal/httpapi"
+	"lesson8/httpserver/internal/repository"
+	"lesson8/httpserver/internal/service"
 	"lesson8/httpserver/internal/users"
 )
 
@@ -36,10 +38,13 @@ func run(logger *slog.Logger) error {
 	if err != nil || portNumber < 1 || portNumber > 65535 {
 		return fmt.Errorf("invalid port %q: expected an integer from 1 to 65535", *port)
 	}
+	userService := users.NewService()
+	orderService := service.NewOrders(repository.NewMemory())
 
 	server := &http.Server{
 		Addr:              ":" + strconv.Itoa(portNumber),
-		Handler:           httpapi.NewHandler(users.NewService(), logger),
+		Handler:           httpapi.NewHandler(userService, orderService, logger),
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
