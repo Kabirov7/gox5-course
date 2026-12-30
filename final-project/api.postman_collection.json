@@ -1,0 +1,1508 @@
+{
+  "info": {
+    "name": "Итоговый проект · Заказы и пользователи",
+    "description": "Запустите сервер по README и выполните коллекцию целиком через Run collection. По умолчанию используется http://localhost:8080. Измените baseUrl, если сервер слушает другой адрес. ID записей берутся из ответов создания. Каждый прогон добавляет три заказа в БД и удаляет созданного пользователя. Для прогонов используйте локальную или тестовую БД. Транзакции, отмену контекста и хранение после перезапуска проверяют интеграционные Go-тесты.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "completedOrderId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "directCancelledOrderId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "processingCancelledOrderId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"Сервер выдал X-Request-ID в формате UUIDv7\", function () {",
+          "    pm.expect(pm.response.headers.get('X-Request-ID')).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);",
+          "});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Состояние и документация",
+      "item": [
+        {
+          "name": "Проверить /health",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Сервис отвечает\", function () {",
+                  "    pm.expect(pm.response.json()).to.deep.equal({status: 'ok'});",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Проверить /healthz",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/healthz"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Ответ содержит ok\", function () {",
+                  "    pm.expect(pm.response.text()).to.equal('ok');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Открыть Swagger UI",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/swagger/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"HTML ссылается на спецификацию\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('text/html');",
+                  "    pm.expect(pm.response.text()).to.include('SwaggerUIBundle').and.include('/openapi.yaml');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить OpenAPI",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/openapi.yaml"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"YAML описывает заказы и историю\", function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/yaml');",
+                  "    pm.expect(pm.response.text()).to.include('openapi:').and.include('/api/v1/orders/{id}/history');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Неизвестный маршрут",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/postman-no-such-route"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"NOT_FOUND\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.all.keys('error', 'code');",
+                  "    pm.expect(body.code).to.equal('NOT_FOUND');",
+                  "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Несуществующий метод",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/v1/orders"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 405\", function () {",
+                  "    pm.response.to.have.status(405);",
+                  "});",
+                  "pm.test(\"METHOD_NOT_ALLOWED\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.all.keys('error', 'code');",
+                  "    pm.expect(body.code).to.equal('METHOD_NOT_ALLOWED');",
+                  "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                  "});",
+                  "pm.test(\"Allow перечисляет GET и POST\", function () {",
+                  "    const methods = pm.response.headers.get('Allow').split(',').map(s => s.trim());",
+                  "    pm.expect(methods).to.include.members(['GET', 'POST']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Пользователи",
+      "item": [
+        {
+          "name": "Создать пользователя",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/users",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"  Postman Alice  \",\n  \"age\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Сохранён UUIDv7 пользователя\", function () {",
+                  "    const id = pm.response.json().id;",
+                  "    pm.expect(id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);",
+                  "    pm.collectionVariables.set('userId', id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить список пользователей",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"В списке есть созданный пользователь\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.be.an('array').that.deep.includes({id: pm.collectionVariables.get('userId'), name: 'Postman Alice', age: 0});",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить пользователя по ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users/{{userId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Имя очищено от пробелов, возраст равен нулю\", function () {",
+                  "    pm.expect(pm.response.json()).to.deep.equal({id: pm.collectionVariables.get('userId'), name: 'Postman Alice', age: 0});",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Обновить пользователя",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/users/{{userId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \" Postman Bob \",\n  \"age\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Сохранены новые имя и возраст\", function () {",
+                  "    pm.expect(pm.response.json()).to.deep.equal({id: pm.collectionVariables.get('userId'), name: 'Postman Bob', age: 30});",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Отклонить отрицательный возраст",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/users/{{userId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Invalid\",\n  \"age\": -1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"VALIDATION_ERROR\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.all.keys('error', 'code');",
+                  "    pm.expect(body.code).to.equal('VALIDATION_ERROR');",
+                  "    pm.expect(body.error).to.equal(\"age must be non-negative\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Отклонить неизвестное поле",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/users",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Invalid\",\n  \"age\": 20,\n  \"unexpected\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"VALIDATION_ERROR\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.all.keys('error', 'code');",
+                  "    pm.expect(body.code).to.equal('VALIDATION_ERROR');",
+                  "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Проверить данные после отклонённого обновления",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users/{{userId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Невалидный запрос не изменил данные\", function () {",
+                  "    pm.expect(pm.response.json()).to.deep.equal({id: pm.collectionVariables.get('userId'), name: 'Postman Bob', age: 30});",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Удалить созданного пользователя",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/users/{{userId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});",
+                  "pm.test(\"Пустое тело ответа\", function () {",
+                  "    pm.expect(pm.response.text()).to.equal('');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить удалённого пользователя",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users/{{userId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"NOT_FOUND\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.all.keys('error', 'code');",
+                  "    pm.expect(body.code).to.equal('NOT_FOUND');",
+                  "    pm.expect(body.error).to.equal(\"user not found\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Обновить удалённого пользователя",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/users/{{userId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Bob\",\n  \"age\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"NOT_FOUND\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.all.keys('error', 'code');",
+                  "    pm.expect(body.code).to.equal('NOT_FOUND');",
+                  "    pm.expect(body.error).to.equal(\"user not found\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Повторно удалить пользователя",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/users/{{userId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"NOT_FOUND\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.all.keys('error', 'code');",
+                  "    pm.expect(body.code).to.equal('NOT_FOUND');",
+                  "    pm.expect(body.error).to.equal(\"user not found\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Заказы",
+      "item": [
+        {
+          "name": "Создание и выполнение",
+          "item": [
+            {
+              "name": "Создать заказ для выполнения",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/orders",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"name\": \" Клавиатура \",\n      \"quantity\": 2,\n      \"price\": 1250\n    },\n    {\n      \"name\": \"Мышь\",\n      \"quantity\": 1,\n      \"price\": 400\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 201\", function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "pm.test(\"Новый заказ, расчёт цены и первая запись истории\", function () {",
+                      "    const order = pm.response.json();",
+                      "    pm.expect(order.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);",
+                      "    pm.expect(order.status).to.equal('new');",
+                      "    pm.expect(order.items).to.deep.equal([{name: 'Клавиатура', quantity: 2, price: 1250}, {name: 'Мышь', quantity: 1, price: 400}]);",
+                      "    pm.expect(order.total_price).to.equal(2900);",
+                      "    pm.expect(Number.isFinite(Date.parse(order.created_at))).to.be.true;",
+                      "    pm.expect(order.history).to.deep.equal([{status: 'new', changed_at: order.created_at}]);",
+                      "    pm.expect(pm.response.headers.get('Location')).to.equal('/api/v1/orders/' + order.id);",
+                      "    pm.collectionVariables.set('completedOrderId', order.id);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Получить созданный заказ",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/orders/{{completedOrderId}}"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Заказ доступен по ID\", function () {",
+                      "    pm.expect(pm.response.json()).to.include({id: pm.collectionVariables.get('completedOrderId'), status: 'new', total_price: 2900});",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Отклонить переход new → completed",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{completedOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"completed\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 409\", function () {",
+                      "    pm.response.to.have.status(409);",
+                      "});",
+                      "pm.test(\"INVALID_STATUS_TRANSITION\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('INVALID_STATUS_TRANSITION');",
+                      "    pm.expect(body.error).to.equal(\"status transition is not allowed\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "new → processing",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{completedOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"processing\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Статус обновлён, история дополнена\", function () {",
+                      "    const order = pm.response.json();",
+                      "    pm.expect(order.id).to.equal(pm.collectionVariables.get('completedOrderId'));",
+                      "    pm.expect(order.status).to.equal('processing');",
+                      "    pm.expect(order.history.slice(-2).map(change => change.status)).to.deep.equal(['new', 'processing']);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Отклонить переход processing → processing",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{completedOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"processing\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 409\", function () {",
+                      "    pm.response.to.have.status(409);",
+                      "});",
+                      "pm.test(\"INVALID_STATUS_TRANSITION\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('INVALID_STATUS_TRANSITION');",
+                      "    pm.expect(body.error).to.equal(\"status transition is not allowed\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "processing → completed",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{completedOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"completed\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Статус обновлён, история дополнена\", function () {",
+                      "    const order = pm.response.json();",
+                      "    pm.expect(order.id).to.equal(pm.collectionVariables.get('completedOrderId'));",
+                      "    pm.expect(order.status).to.equal('completed');",
+                      "    pm.expect(order.history.slice(-2).map(change => change.status)).to.deep.equal(['processing', 'completed']);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Отклонить переход completed → cancelled",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{completedOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"cancelled\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 409\", function () {",
+                      "    pm.response.to.have.status(409);",
+                      "});",
+                      "pm.test(\"INVALID_STATUS_TRANSITION\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('INVALID_STATUS_TRANSITION');",
+                      "    pm.expect(body.error).to.equal(\"status transition is not allowed\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "История new → processing → completed",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/orders/{{completedOrderId}}/history"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"История содержит только успешные переходы в правильном порядке\", function () {",
+                      "    const history = pm.response.json();",
+                      "    pm.expect(history.map(change => change.status)).to.deep.equal([\"new\", \"processing\", \"completed\"]);",
+                      "    const times = history.map(change => Date.parse(change.changed_at));",
+                      "    pm.expect(times.every((time, i) => Number.isFinite(time) && (i === 0 || time >= times[i - 1]))).to.be.true;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Отмена",
+          "item": [
+            {
+              "name": "Создать заказ для прямой отмены",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/orders",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"name\": \" Клавиатура \",\n      \"quantity\": 2,\n      \"price\": 1250\n    },\n    {\n      \"name\": \"Мышь\",\n      \"quantity\": 1,\n      \"price\": 400\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 201\", function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "pm.test(\"Новый заказ, расчёт цены и первая запись истории\", function () {",
+                      "    const order = pm.response.json();",
+                      "    pm.expect(order.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);",
+                      "    pm.expect(order.status).to.equal('new');",
+                      "    pm.expect(order.items).to.deep.equal([{name: 'Клавиатура', quantity: 2, price: 1250}, {name: 'Мышь', quantity: 1, price: 400}]);",
+                      "    pm.expect(order.total_price).to.equal(2900);",
+                      "    pm.expect(Number.isFinite(Date.parse(order.created_at))).to.be.true;",
+                      "    pm.expect(order.history).to.deep.equal([{status: 'new', changed_at: order.created_at}]);",
+                      "    pm.expect(pm.response.headers.get('Location')).to.equal('/api/v1/orders/' + order.id);",
+                      "    pm.collectionVariables.set('directCancelledOrderId', order.id);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "new → cancelled",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{directCancelledOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"cancelled\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Статус обновлён, история дополнена\", function () {",
+                      "    const order = pm.response.json();",
+                      "    pm.expect(order.id).to.equal(pm.collectionVariables.get('directCancelledOrderId'));",
+                      "    pm.expect(order.status).to.equal('cancelled');",
+                      "    pm.expect(order.history.slice(-2).map(change => change.status)).to.deep.equal(['new', 'cancelled']);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Отклонить переход cancelled → processing",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{directCancelledOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"processing\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 409\", function () {",
+                      "    pm.response.to.have.status(409);",
+                      "});",
+                      "pm.test(\"INVALID_STATUS_TRANSITION\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('INVALID_STATUS_TRANSITION');",
+                      "    pm.expect(body.error).to.equal(\"status transition is not allowed\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "История new → cancelled",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/orders/{{directCancelledOrderId}}/history"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"История содержит только успешные переходы в правильном порядке\", function () {",
+                      "    const history = pm.response.json();",
+                      "    pm.expect(history.map(change => change.status)).to.deep.equal([\"new\", \"cancelled\"]);",
+                      "    const times = history.map(change => Date.parse(change.changed_at));",
+                      "    pm.expect(times.every((time, i) => Number.isFinite(time) && (i === 0 || time >= times[i - 1]))).to.be.true;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Создать заказ для отмены из обработки",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/orders",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"name\": \" Клавиатура \",\n      \"quantity\": 2,\n      \"price\": 1250\n    },\n    {\n      \"name\": \"Мышь\",\n      \"quantity\": 1,\n      \"price\": 400\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 201\", function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "pm.test(\"Новый заказ, расчёт цены и первая запись истории\", function () {",
+                      "    const order = pm.response.json();",
+                      "    pm.expect(order.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);",
+                      "    pm.expect(order.status).to.equal('new');",
+                      "    pm.expect(order.items).to.deep.equal([{name: 'Клавиатура', quantity: 2, price: 1250}, {name: 'Мышь', quantity: 1, price: 400}]);",
+                      "    pm.expect(order.total_price).to.equal(2900);",
+                      "    pm.expect(Number.isFinite(Date.parse(order.created_at))).to.be.true;",
+                      "    pm.expect(order.history).to.deep.equal([{status: 'new', changed_at: order.created_at}]);",
+                      "    pm.expect(pm.response.headers.get('Location')).to.equal('/api/v1/orders/' + order.id);",
+                      "    pm.collectionVariables.set('processingCancelledOrderId', order.id);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "new → processing",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{processingCancelledOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"processing\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Статус обновлён, история дополнена\", function () {",
+                      "    const order = pm.response.json();",
+                      "    pm.expect(order.id).to.equal(pm.collectionVariables.get('processingCancelledOrderId'));",
+                      "    pm.expect(order.status).to.equal('processing');",
+                      "    pm.expect(order.history.slice(-2).map(change => change.status)).to.deep.equal(['new', 'processing']);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "processing → cancelled",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{processingCancelledOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"cancelled\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Статус обновлён, история дополнена\", function () {",
+                      "    const order = pm.response.json();",
+                      "    pm.expect(order.id).to.equal(pm.collectionVariables.get('processingCancelledOrderId'));",
+                      "    pm.expect(order.status).to.equal('cancelled');",
+                      "    pm.expect(order.history.slice(-2).map(change => change.status)).to.deep.equal(['processing', 'cancelled']);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "История new → processing → cancelled",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/orders/{{processingCancelledOrderId}}/history"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"История содержит только успешные переходы в правильном порядке\", function () {",
+                      "    const history = pm.response.json();",
+                      "    pm.expect(history.map(change => change.status)).to.deep.equal([\"new\", \"processing\", \"cancelled\"]);",
+                      "    const times = history.map(change => Date.parse(change.changed_at));",
+                      "    pm.expect(times.every((time, i) => Number.isFinite(time) && (i === 0 || time >= times[i - 1]))).to.be.true;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Проверить список заказов",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/orders"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"В списке есть все три заказа с ожидаемыми статусами\", function () {",
+                  "    const list = pm.response.json();",
+                  "    pm.expect(list).to.be.an('array');",
+                  "    pm.expect(list.find(order => order.id === pm.collectionVariables.get('completedOrderId'))).to.include({status: 'completed'});",
+                  "    pm.expect(list.find(order => order.id === pm.collectionVariables.get('directCancelledOrderId'))).to.include({status: 'cancelled'});",
+                  "    pm.expect(list.find(order => order.id === pm.collectionVariables.get('processingCancelledOrderId'))).to.include({status: 'cancelled'});",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ошибки входных данных",
+          "item": [
+            {
+              "name": "Пустой список позиций",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/orders",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": []\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 400\", function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});",
+                      "pm.test(\"VALIDATION_ERROR\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('VALIDATION_ERROR');",
+                      "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Нулевая цена",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/orders",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"name\": \"Мышь\",\n      \"quantity\": 1,\n      \"price\": 0\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 400\", function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});",
+                      "pm.test(\"VALIDATION_ERROR\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('VALIDATION_ERROR');",
+                      "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Переполнение стоимости",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/orders",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"items\":[{\"name\":\"Товар\",\"quantity\":2,\"price\":9223372036854775807}]}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 400\", function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});",
+                      "pm.test(\"VALIDATION_ERROR\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('VALIDATION_ERROR');",
+                      "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Некорректный JSON",
+              "request": {
+                "method": "POST",
+                "url": "{{baseUrl}}/api/v1/orders",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"items\":",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 400\", function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});",
+                      "pm.test(\"INVALID_JSON\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('INVALID_JSON');",
+                      "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Неизвестный статус",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/{{completedOrderId}}/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"unknown\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 400\", function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});",
+                      "pm.test(\"VALIDATION_ERROR\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('VALIDATION_ERROR');",
+                      "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Получить отсутствующий заказ",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/orders/postman-no-such-order"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 404\", function () {",
+                      "    pm.response.to.have.status(404);",
+                      "});",
+                      "pm.test(\"ORDER_NOT_FOUND\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('ORDER_NOT_FOUND');",
+                      "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Изменить статус отсутствующего заказа",
+              "request": {
+                "method": "PATCH",
+                "url": "{{baseUrl}}/api/v1/orders/postman-no-such-order/status",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"processing\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 404\", function () {",
+                      "    pm.response.to.have.status(404);",
+                      "});",
+                      "pm.test(\"ORDER_NOT_FOUND\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('ORDER_NOT_FOUND');",
+                      "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Получить историю отсутствующего заказа",
+              "request": {
+                "method": "GET",
+                "url": "{{baseUrl}}/api/v1/orders/postman-no-such-order/history"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 404\", function () {",
+                      "    pm.response.to.have.status(404);",
+                      "});",
+                      "pm.test(\"ORDER_NOT_FOUND\", function () {",
+                      "    const body = pm.response.json();",
+                      "    pm.expect(body).to.have.all.keys('error', 'code');",
+                      "    pm.expect(body.code).to.equal('ORDER_NOT_FOUND');",
+                      "    pm.expect(body.error).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
